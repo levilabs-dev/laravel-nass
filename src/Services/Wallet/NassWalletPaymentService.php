@@ -75,6 +75,7 @@ final class NassWalletPaymentService implements NassWalletPaymentServiceContract
             'checkTransaction',
             'checkTransaction',
             ['transactionId' => $transactionId],
+            idempotent: true,
         );
 
         $status = WalletTransactionStatusData::fromCheckTransactionResponse($transactionId, $raw);

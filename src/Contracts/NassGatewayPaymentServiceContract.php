@@ -16,5 +16,5 @@ interface NassGatewayPaymentServiceContract
 
     public function status(string $orderId, ?string $merchant = null): TransactionStatusData;
 
-    public function parseCallback(Request $request): GatewayCallbackData;
+    public function parseCallback(Request $request, ?string $merchant = null): GatewayCallbackData;
 }

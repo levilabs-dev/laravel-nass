@@ -42,10 +42,16 @@ final class NassGatewayPaymentService implements NassGatewayPaymentServiceContra
             ),
         );
 
-        $created = TransactionCreatedData::fromGatewayResponse(
-            $transaction->orderId,
-            $this->unwrapGatewayData($json),
-        );
+        $data = $this->unwrapGatewayData($json);
+        if (empty($data['url'])) {
+            throw NassGatewayException::requestFailed(
+                'transaction creation',
+                null,
+                is_string($json['message'] ?? null) ? $json['message'] : 'missing payment url',
+            );
+        }
+
+        $created = TransactionCreatedData::fromGatewayResponse($transaction->orderId, $data);
 
         GatewayPaymentCreated::dispatch($created, $merchant);
 
@@ -60,7 +66,8 @@ final class NassGatewayPaymentService implements NassGatewayPaymentServiceContra
             $merchant,
             'transaction status',
             'get',
-            "transaction/{$orderId}/checkStatus",
+            'transaction/'.rawurlencode($orderId).'/checkStatus',
+            idempotent: true,
         );
 
         $status = TransactionStatusData::fromGatewayResponse(
@@ -79,42 +86,17 @@ final class NassGatewayPaymentService implements NassGatewayPaymentServiceContra
         return $status;
     }
 
-    public function parseCallback(Request $request): GatewayCallbackData
+    public function parseCallback(Request $request, ?string $merchant = null): GatewayCallbackData
     {
         $callback = GatewayCallbackData::fromRequest($request);
 
         GatewayNotifyReceived::dispatch($callback);
 
-        if ($callback->isApproved()) {
-            $status = TransactionStatusData::fromGatewayResponse(
-                (string) ($callback->orderId ?? ''),
-                [
-                    'orderId' => $callback->orderId,
-                    'responseCode' => $callback->responseCode,
-                    'actionCode' => $callback->actionCode,
-                    'rrn' => $callback->rrn,
-                    'intRef' => $callback->intRef,
-                    'amount' => $callback->amount,
-                    'currency' => $callback->currency,
-                    'card' => $callback->card,
-                    'terminal' => $callback->terminal,
-                    'tranDate' => $callback->tranDate,
-                    'transactionOrigin' => $callback->transactionOrigin,
-                ],
-            );
-            GatewayPaymentCompleted::dispatch($status, $this->defaultGatewayMerchant());
-        } elseif ($callback->responseCode !== null || $callback->actionCode !== null) {
-            $status = TransactionStatusData::fromGatewayResponse(
-                (string) ($callback->orderId ?? ''),
-                [
-                    'orderId' => $callback->orderId,
-                    'responseCode' => $callback->responseCode,
-                    'actionCode' => $callback->actionCode,
-                ],
-            );
-            GatewayPaymentFailed::dispatch($status, $this->defaultGatewayMerchant());
+        if ($callback->orderId === null || $callback->orderId === '') {
+            throw NassGatewayException::requestFailed('notify callback', null, 'missing orderId');
         }
 
-        return $callback;
+        // The notification is unsigned, so the result comes from NASS itself.
+        return GatewayCallbackData::fromStatus($this->status($callback->orderId, $merchant));
     }
 }

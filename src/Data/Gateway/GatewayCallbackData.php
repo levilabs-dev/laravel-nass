@@ -42,6 +42,23 @@ final readonly class GatewayCallbackData
         );
     }
 
+    public static function fromStatus(TransactionStatusData $status): self
+    {
+        return new self(
+            terminal: $status->terminal,
+            actionCode: $status->actionCode,
+            responseCode: $status->responseCode,
+            card: $status->card,
+            amount: $status->amount,
+            currency: $status->currency,
+            rrn: $status->rrn,
+            intRef: $status->intRef,
+            orderId: $status->orderId,
+            tranDate: $status->tranDate,
+            transactionOrigin: $status->transactionOrigin,
+        );
+    }
+
     public function isApproved(): bool
     {
         return GatewayCallbackVerifier::isApprovedPayload([

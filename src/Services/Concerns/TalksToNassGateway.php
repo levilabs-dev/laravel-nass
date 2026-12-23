@@ -48,18 +48,22 @@ trait TalksToNassGateway
         return (string) config('nass.gateway.default', 'default');
     }
 
-    private function gatewayClient(string $merchant, ?string $token = null): PendingRequest
+    private function gatewayClient(string $merchant, bool $idempotent, ?string $token = null): PendingRequest
     {
         $config = $this->gatewayMerchantConfig($merchant);
 
         $request = Http::baseUrl($config['base_url'].'/')
             ->timeout((int) config('nass.gateway.http.timeout', 30))
-            ->retry(
-                (int) config('nass.gateway.http.retry_times', 1),
-                (int) config('nass.gateway.http.retry_sleep_ms', 200),
-            )
             ->acceptJson()
             ->asJson();
+
+        if ($idempotent) {
+            $request = $request->retry(
+                (int) config('nass.gateway.http.retry_times', 1),
+                (int) config('nass.gateway.http.retry_sleep_ms', 200),
+                throw: false,
+            );
+        }
 
         if ($token !== null && $token !== '') {
             $request = $request->withToken($token);
@@ -98,6 +102,9 @@ trait TalksToNassGateway
     }
 
     /**
+     * Retries are limited to idempotent calls so a timeout cannot create a
+     * second transaction.
+     *
      * @param  'get'|'post'  $method
      * @param  array<string, mixed>|null  $payload
      * @return array<string, mixed>
@@ -108,17 +115,21 @@ trait TalksToNassGateway
         string $method,
         string $path,
         ?array $payload = null,
-        bool $authenticated = true,
+        bool $idempotent = false,
+        bool $retryOnUnauthorized = true,
     ): array {
-        $token = null;
-        if ($authenticated) {
-            $token = $this->rememberGatewayToken($merchant, fn (): string => $this->loginForToken($merchant));
-        }
+        $token = $this->rememberGatewayToken($merchant, fn (): string => $this->loginForToken($merchant));
 
-        $client = $this->gatewayClient($merchant, $token);
+        $client = $this->gatewayClient($merchant, $idempotent, $token);
         $response = $method === 'post'
             ? $client->post(ltrim($path, '/'), $payload ?? [])
             : $client->get(ltrim($path, '/'));
+
+        if ($retryOnUnauthorized && $response->status() === 401) {
+            $this->forgetGatewayToken($merchant);
+
+            return $this->gatewaySend($merchant, $action, $method, $path, $payload, $idempotent, retryOnUnauthorized: false);
+        }
 
         if ($response->failed()) {
             throw NassGatewayException::requestFailed(
@@ -140,7 +151,7 @@ trait TalksToNassGateway
     {
         $config = $this->gatewayMerchantConfig($merchant);
 
-        $response = $this->gatewayClient($merchant)->post('auth/merchant/login', [
+        $response = $this->gatewayClient($merchant, idempotent: true)->post('auth/merchant/login', [
             'username' => $config['username'],
             'password' => $config['password'],
         ]);

@@ -36,6 +36,8 @@ class NassServiceProvider extends PackageServiceProvider
             ->hasMigrations(
                 'create_nass_gateway_payments_table',
                 'create_nass_wallet_transactions_table',
+                'widen_nass_gateway_payments_payment_url',
+                'widen_nass_wallet_transactions_checkout_url',
             )
             ->runsMigrations()
             ->hasCommand(SyncNassGatewayStatuses::class)

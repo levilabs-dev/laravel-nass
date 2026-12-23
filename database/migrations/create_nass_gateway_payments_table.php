@@ -24,7 +24,7 @@ return new class extends Migration
             $table->string('currency', 8)->nullable();
             $table->string('card')->nullable();
             $table->string('terminal')->nullable();
-            $table->string('payment_url')->nullable();
+            $table->text('payment_url')->nullable();
             $table->text('p_sign')->nullable();
             $table->json('transaction_params')->nullable();
             $table->nullableMorphs('payable');

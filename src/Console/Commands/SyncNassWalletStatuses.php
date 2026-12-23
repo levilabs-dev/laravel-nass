@@ -22,10 +22,13 @@ class SyncNassWalletStatuses extends Command
 
         $pending = NassWalletTransaction::query()
             ->where('status', WalletPaymentStatus::Pending->value)
+            ->oldest('updated_at')
             ->limit($limit)
             ->get();
 
         foreach ($pending as $transaction) {
+            $transaction->touch();
+
             try {
                 $payments->status($transaction->transaction_id, $transaction->merchant);
             } catch (Throwable $e) {

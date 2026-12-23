@@ -74,18 +74,22 @@ trait TalksToNassWallet
         return (string) config('nass.wallet.default', 'default');
     }
 
-    private function walletClient(string $merchant, ?string $bearerToken = null, bool $login = false): PendingRequest
+    private function walletClient(string $merchant, bool $idempotent, ?string $bearerToken = null, bool $login = false): PendingRequest
     {
         $config = $this->walletMerchantConfig($merchant);
 
         $request = Http::baseUrl($config['base_url'])
             ->timeout((int) config('nass.wallet.http.timeout', 30))
-            ->retry(
-                (int) config('nass.wallet.http.retry_times', 1),
-                (int) config('nass.wallet.http.retry_sleep_ms', 200),
-            )
             ->acceptJson()
             ->asJson();
+
+        if ($idempotent) {
+            $request = $request->retry(
+                (int) config('nass.wallet.http.retry_times', 1),
+                (int) config('nass.wallet.http.retry_sleep_ms', 200),
+                throw: false,
+            );
+        }
 
         if ($login) {
             $request = $request->withHeaders([
@@ -136,7 +140,7 @@ trait TalksToNassWallet
     {
         $config = $this->walletMerchantConfig($merchant);
 
-        $response = $this->walletClient($merchant, login: true)->post('login', [
+        $response = $this->walletClient($merchant, idempotent: true, login: true)->post('login', [
             'data' => [
                 'username' => $config['username'],
                 'password' => $config['password'],
@@ -167,12 +171,15 @@ trait TalksToNassWallet
     }
 
     /**
+     * Retries are limited to idempotent calls so a timeout cannot open a
+     * second transaction.
+     *
      * @param  array<string, mixed>  $dataPayload
      * @return array<string, mixed>
      */
-    private function walletDispatch(string $merchant, string $action, string $uri, array $dataPayload): array
+    private function walletDispatch(string $merchant, string $action, string $uri, array $dataPayload, bool $idempotent = false): array
     {
-        return $this->walletDispatchWithToken($merchant, $action, $uri, $dataPayload, retryOnUnauthorized: true);
+        return $this->walletDispatchWithToken($merchant, $action, $uri, $dataPayload, $idempotent, retryOnUnauthorized: true);
     }
 
     /**
@@ -184,18 +191,19 @@ trait TalksToNassWallet
         string $action,
         string $uri,
         array $dataPayload,
+        bool $idempotent,
         bool $retryOnUnauthorized,
     ): array {
         $token = $this->rememberWalletToken($merchant, fn (): string => $this->walletLoginForToken($merchant));
 
-        $response = $this->walletClient($merchant, $token)->post(ltrim($uri, '/'), [
+        $response = $this->walletClient($merchant, $idempotent, $token)->post(ltrim($uri, '/'), [
             'data' => $dataPayload,
         ]);
 
         if ($retryOnUnauthorized && $response->status() === 401) {
             $this->forgetWalletToken($merchant);
 
-            return $this->walletDispatchWithToken($merchant, $action, $uri, $dataPayload, retryOnUnauthorized: false);
+            return $this->walletDispatchWithToken($merchant, $action, $uri, $dataPayload, $idempotent, retryOnUnauthorized: false);
         }
 
         if ($response->failed()) {

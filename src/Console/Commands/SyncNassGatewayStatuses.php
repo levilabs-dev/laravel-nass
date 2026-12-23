@@ -29,10 +29,13 @@ class SyncNassGatewayStatuses extends Command
         $pending = NassGatewayPayment::query()
             ->where('status', GatewayPaymentStatus::Pending->value)
             ->where('created_at', '>=', now()->subHours($maxAgeHours))
+            ->oldest('updated_at')
             ->limit($limit)
             ->get();
 
         foreach ($pending as $payment) {
+            $payment->touch();
+
             try {
                 $payments->status($payment->order_id, $payment->merchant);
             } catch (Throwable $e) {

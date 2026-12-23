@@ -29,15 +29,17 @@ final class PersistNassWalletTransaction
     {
         $status = $event->status;
 
-        NassWalletTransaction::query()->updateOrCreate(
-            ['transaction_id' => $status->transactionId],
-            array_filter([
+        NassWalletTransaction::query()
+            ->firstOrCreate(
+                ['transaction_id' => $status->transactionId],
+                ['order_id' => $status->transactionId],
+            )
+            ->update(array_filter([
                 'merchant' => $event->merchant,
-                'order_id' => $status->orderId ?? $status->transactionId,
+                'order_id' => $status->orderId,
                 'status' => $status->status->value,
                 'amount' => $status->amount,
                 'checked_at' => now(),
-            ], fn ($value) => $value !== null),
-        );
+            ], fn ($value) => $value !== null));
     }
 }

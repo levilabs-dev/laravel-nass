@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use Illuminate\Support\Facades\Http;
 use LeviLabs\LaravelNass\Data\Wallet\InitWalletTransactionData;
+use LeviLabs\LaravelNass\Exceptions\NassWalletException;
 use LeviLabs\LaravelNass\Facades\NassWalletPayment;
 use LeviLabs\LaravelNass\Models\NassWalletTransaction;
 
@@ -78,4 +79,37 @@ it('maps wallet checkTransaction transactionStatus to payment status', function 
 
     expect($status->transactionStatus)->toBe('SUCCESS')
         ->and($status->status->value)->toBe('completed');
+});
+
+it('keeps the stored order id when the status response has none', function () {
+    NassWalletTransaction::query()->create([
+        'transaction_id' => 'TX-300',
+        'order_id' => 'W-ORD-3',
+        'status' => 'pending',
+    ]);
+
+    Http::fake([
+        '*/login' => Http::response(['responseCode' => 0, 'data' => ['access_token' => 'wallet-token']]),
+        '*/checkTransaction' => Http::response(['responseCode' => 0, 'data' => ['transactionStatus' => 'SUCCESS']]),
+    ]);
+
+    NassWalletPayment::status('TX-300');
+
+    expect(NassWalletTransaction::query()->sole()->only('order_id', 'status'))
+        ->toBe(['order_id' => 'W-ORD-3', 'status' => 'completed']);
+});
+
+it('never retries a wallet init', function () {
+    config()->set('nass.wallet.http.retry_times', 3);
+    config()->set('nass.wallet.http.retry_sleep_ms', 0);
+
+    Http::fake([
+        '*/login' => Http::response(['responseCode' => 0, 'data' => ['access_token' => 'wallet-token']]),
+        '*/initTransaction' => Http::response(['message' => 'Server error'], 500),
+    ]);
+
+    expect(fn () => NassWalletPayment::init(new InitWalletTransactionData(orderId: 'W-ORD-4', amount: 25.50)))
+        ->toThrow(NassWalletException::class);
+
+    Http::assertSentCount(2);
 });

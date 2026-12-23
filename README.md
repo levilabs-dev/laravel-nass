@@ -109,7 +109,7 @@ return redirect($created->paymentUrl);
 
 ## Payment Gateway — notify callback
 
-NASS POSTs the result to your `notifyUrl`. Parse the payload and treat **`responseCode === '00'`** and **`actionCode === '0'`** as approval; store **`rrn`** for long-term reference (`orderId` is only retained on Nass side for a limited time).
+NASS POSTs the result to your `notifyUrl`. The payload is **not signed**, so `parseCallback()` uses it only to learn the `orderId`, then asks NASS for the real result with `status()`. The returned data, the events, and the stored row all come from that answer. **`responseCode === '00'`** and **`actionCode === '0'`** mean approval; store **`rrn`** for long-term reference (`orderId` is only retained on Nass side for a limited time).
 
 ```php
 use LeviLabs\LaravelNass\Facades\NassGatewayPayment;
@@ -123,6 +123,8 @@ public function notify(Request $request)
     }
 }
 ```
+
+It throws `NassGatewayException` when the `orderId` is missing or NASS cannot be reached. With several merchants, pass the key: `parseCallback($request, 'second_store')`.
 
 ## Payment Gateway — checking status
 
@@ -215,6 +217,8 @@ NassWalletPayment::init($dto, merchant: 'second_store');
 
 ## Error handling
 
+Only logins and status checks are retried (`NASS_GATEWAY_RETRY_TIMES`, `NASS_WALLET_RETRY_TIMES`). Creating a transaction is never sent twice.
+
 ```php
 use LeviLabs\LaravelNass\Exceptions\NassGatewayException;
 use LeviLabs\LaravelNass\Exceptions\NassWalletException;
@@ -229,7 +233,7 @@ try {
 ## Security
 
 - **Credentials belong in `.env`**, never in version control.
-- **Gateway notify payloads** should drive fulfillment only after `isApproved()`; use idempotency on `rrn` / `orderId`.
+- **Gateway notify payloads** are unsigned. `parseCallback()` confirms them with a status check; fulfil only after `isApproved()`, compare the amount with your order, and use idempotency on `rrn` / `orderId`.
 - **Wallet callbacks** must be confirmed with `parseCallback()` (which calls `checkTransaction`) — do not trust unsigned POST bodies alone.
 - **TLS verification is never disabled** in this SDK.
 

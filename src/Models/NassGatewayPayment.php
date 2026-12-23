@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace LeviLabs\LaravelNass\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\MorphTo;
 
 /**
  * @property string $merchant
@@ -18,7 +19,7 @@ class NassGatewayPayment extends Model
 {
     protected $table = 'nass_gateway_payments';
 
-    protected $guarded = [];
+    protected $guarded = ['id'];
 
     protected function casts(): array
     {
@@ -28,5 +29,13 @@ class NassGatewayPayment extends Model
             'meta' => 'array',
             'checked_at' => 'datetime',
         ];
+    }
+
+    /**
+     * @return MorphTo<Model, $this>
+     */
+    public function payable(): MorphTo
+    {
+        return $this->morphTo();
     }
 }

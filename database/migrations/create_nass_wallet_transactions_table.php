@@ -17,8 +17,8 @@ return new class extends Migration
             $table->string('transaction_id')->unique();
             $table->string('status')->default('pending')->index();
             $table->decimal('amount', 12, 2)->nullable();
-            $table->string('checkout_url')->nullable();
-            $table->string('wallet_token')->nullable();
+            $table->text('checkout_url')->nullable();
+            $table->text('wallet_token')->nullable();
             $table->nullableMorphs('payable');
             $table->timestamp('checked_at')->nullable();
             $table->json('meta')->nullable();
